@@ -560,7 +560,9 @@ What's built in:
   (see [Users and access](#users-and-access)), 7-day tokens carrying a
   version claim checked against the DB on every request — `POST
   /auth/logout-all` instantly invalidates every outstanding token. Login and
-  first-run are rate-limited (5/min per client). Optional OIDC sign-in uses
+  first-run are rate-limited (5/min per client), and each failed login logs
+  a warning with the username and client IP (taken from `CF-Connecting-IP`
+  when present) for fail2ban or CrowdSec to act on. Optional OIDC sign-in uses
   the authorization code flow with PKCE, state and nonce, and verifies the
   ID token's signature, issuer and audience. The realtime socket requires
   the same token; anonymous connections never receive log or console traffic.

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpException, Logger, Post, Query, Req, Res, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, HttpException, Logger, Post, Query, Req, Res, UnauthorizedException, UseGuards } from "@nestjs/common";
 import { AuthService } from "./auth.service";
 import { OidcService } from "./oidc.service";
 import { Public } from "./public.decorator";
@@ -7,6 +7,7 @@ import { AuthThrottlerGuard } from "./auth-throttler.guard";
 import { FirstRunBody, LoginBody, OidcExchangeBody, OidcUnlinkBody } from "./auth.dto";
 import { CurrentUser } from "./current-user.decorator";
 import type { AuthUser } from "./auth-user";
+import { clientIp, logSafe } from "./client-ip";
 
 /** The slices of Express's request/response the SSO redirects use. */
 type CookieRequest = { headers: { cookie?: string; origin?: string } };
@@ -137,8 +138,16 @@ export class AuthController {
   @Public()
   @UseGuards(AuthThrottlerGuard)
   @Post("login")
-  login(@Body() body: LoginBody) {
-    return this.auth.login(body);
+  async login(@Body() body: LoginBody, @Req() req: Parameters<typeof clientIp>[0]) {
+    try {
+      return await this.auth.login(body);
+    } catch (err) {
+      // Fail2ban/CrowdSec key on this exact line.
+      if (err instanceof UnauthorizedException) {
+        this.logger.warn(`Failed login for user "${logSafe(body.username)}" from ${clientIp(req) ?? "unknown"}`);
+      }
+      throw err;
+    }
   }
 
   /** Who am I — username, role and server access for the web UI's gating. */
