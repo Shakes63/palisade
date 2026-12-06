@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { samePath, hostDataDirAction, mismatchMessage } from "./ensure-host-data-dir";
+import { samePath, hostDataDirAction, mismatchMessage, idsIn } from "./ensure-host-data-dir";
 
 // GH #29: a HOST_DATA_DIR that disagrees with the real /data mount silently puts every
 // game server's files somewhere the user never configured. The comparison that decides
@@ -52,5 +52,17 @@ describe("mismatchMessage", () => {
     expect(msg).toContain("/mnt/cache/appdata/ark-manager");
     expect(msg).toContain("/mnt/games_nvme/palisade");
     expect(msg).toContain("Clear HOST_DATA_DIR");
+  });
+});
+
+describe("idsIn", () => {
+  it("finds the container id past the overlay layer id that mountinfo lists first", () => {
+    const layer = "1e88b4422633ce11d4e755d30f2cbf2a5e4e85cfd890ba6898121dc3e8258a75";
+    const self = "c226565a45641598fbd43103112ffb731912ee6ae2685967f669fda85fcd7ba6";
+    const mountinfo = [
+      `271 100 0:42 / / rw,relatime - overlay overlay rw,upperdir=/var/lib/docker/overlay2/${layer}/diff,workdir=/var/lib/docker/overlay2/${layer}/work`,
+      `282 271 252:0 /var/lib/docker/containers/${self}/hostname /etc/hostname rw,relatime - ext4 /dev/sda1 rw`,
+    ].join("\n");
+    expect(idsIn(mountinfo)).toContain(self);
   });
 });

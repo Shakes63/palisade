@@ -132,13 +132,12 @@ export async function findSelfContainerId(docker: Docker): Promise<string | null
   if (/^[0-9a-f]{12,64}$/i.test(hn)) candidates.push(hn);
   for (const path of ["/proc/self/mountinfo", "/proc/self/cgroup"]) {
     try {
-      const m = readFileSync(path, "utf8").match(/[0-9a-f]{64}/i);
-      if (m) candidates.push(m[0]);
+      candidates.push(...idsIn(readFileSync(path, "utf8")));
     } catch {
       /* not running in a container / unreadable */
     }
   }
-  for (const id of candidates) {
+  for (const id of new Set(candidates)) {
     try {
       await docker.getContainer(id).inspect();
       return id;
@@ -147,4 +146,10 @@ export async function findSelfContainerId(docker: Docker): Promise<string | null
     }
   }
   return null;
+}
+
+/** Every 64-hex id in a /proc file. mountinfo's first one is the overlay2 root layer,
+ *  not the container, so taking only that misses us whenever the hostname is set. */
+export function idsIn(text: string): string[] {
+  return [...text.matchAll(/[0-9a-f]{64}/gi)].map((m) => m[0]);
 }
