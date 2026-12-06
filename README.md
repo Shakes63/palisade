@@ -224,6 +224,14 @@ export SECRETS_KEY=... JWT_SECRET=... HOST_DATA_DIR=/opt/palisade
 docker compose up -d
 ```
 
+### Option D — ZimaOS / CasaOS
+
+In the ZimaOS App Store, choose **Custom Install → Import**, paste
+[`zimaos/docker-compose.yml`](zimaos/docker-compose.yml), and install. It keeps
+its data in `/DATA/AppData/palisade` and serves the UI on port 8970. There is
+nothing else to set: secrets, the data path and the `palisade-net` network are
+all handled on first start.
+
 ### Environment variables
 
 | Variable | Required | Default | What |

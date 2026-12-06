@@ -1,0 +1,55 @@
+# ZimaOS / CasaOS app definition. Install it from App Store -> Custom Install ->
+# Import, or from a store that lists it. Secrets, the network and HOST_DATA_DIR
+# are all provisioned by the manager itself on first start.
+name: palisade
+services:
+  palisade:
+    image: ghcr.io/shakes63/palisade:latest
+    environment:
+      TZ: ${TZ:-UTC}
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      GAME_HOST_NETWORK: "true"
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    ports:
+      - target: 3000
+        published: "8970"
+        protocol: tcp
+    restart: unless-stopped
+    volumes:
+      - type: bind
+        source: /DATA/AppData/palisade
+        target: /data
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+x-casaos:
+  id: io.github.shakes63.palisade
+  main: palisade
+  index: /
+  port_map: "8970"
+  scheme: http
+  icon: https://cdn.jsdelivr.net/gh/Shakes63/palisade@main/unraid/palisade-icon.png
+  title:
+    en_US: Palisade
+  tagline:
+    en_US: Control panel for game dedicated servers
+  description:
+    en_US: |-
+      Palisade runs and manages dedicated servers for ARK, Palworld, Minecraft, Valheim, 7 Days to Die, Enshrouded, Satisfactory, Rust, Factorio, Counter-Strike 2 and more, each in its own container.
+
+      It handles every server setting, mods, backups, schedules, players, RCON, clusters and router port-forwards from one web UI.
+  tips:
+    before_install:
+      en_US: Palisade creates a container per game server, so it needs the Docker socket. Manage those servers from Palisade rather than removing their containers by hand. Open http://your-zima-ip:8970 to create the admin account.
+  author: Shakes63
+  developer: Shakes63
+  category: Media
+  architectures:
+    - amd64
+  version: "1.18.0"
+  website: https://github.com/Shakes63/palisade
+  repo: https://github.com/Shakes63/palisade
+  support: https://github.com/Shakes63/palisade/issues
+  docs: https://github.com/Shakes63/palisade#readme
