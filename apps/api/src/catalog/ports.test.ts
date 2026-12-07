@@ -62,6 +62,10 @@ describe("portRows (Overview)", () => {
     expect(rows(Game.OPENTTD)).toEqual([{ label: "Game port", value: "3979/tcp+udp" }]);
     expect(rows(Game.BEAMMP)).toEqual([{ label: "Game port", value: "30814/tcp+udp" }]);
     expect(rows(Game.SEVEN_DAYS)[0]).toEqual({ label: "Game port", value: "26900/tcp+udp" });
+    expect(rows(Game.BEDROCK)).toEqual([
+      { label: "Game port (IPv4)", value: "19132/tcp+udp" },
+      { label: "Game port (IPv6)", value: "19133/udp" },
+    ]);
   });
 
   it("shows Satisfactory's TCP API and reliable-messaging ports", () => {

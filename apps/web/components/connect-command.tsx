@@ -698,7 +698,7 @@ export function ConnectCommand({
         <p className="mt-1 text-[11px] leading-snug text-slate-500">
           In Minecraft Bedrock: <span className="font-mono">Play → Servers → Add Server</span> — set the address
           to this and the port to <span className="font-mono">{gamePort}</span>. Works from phones, consoles,
-          and Win10/11. Online, friends use your public IP (forward UDP {gamePort}).
+          and Win10/11. Online, friends use your public IP (forward TCP + UDP {gamePort}).
         </p>
       </div>
     );

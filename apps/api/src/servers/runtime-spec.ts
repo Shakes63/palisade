@@ -1029,7 +1029,7 @@ export function icarusLoadProspectHook(prospect: string): string {
 
 /**
  * Minecraft Bedrock (itzg/minecraft-bedrock-server): env-driven, like the Java image
- * but the native Bedrock server — UDP on 19132 (IPv4) + 19133 (IPv6) and NO RCON
+ * but the native Bedrock server — TCP+UDP on 19132, UDP on 19133 (IPv6) and NO RCON
  * (console is stdin-only), so nothing RCON-related is wired. The "map" field carries
  * the world-generation type (LEVEL_TYPE); the world folder is always "world".
  */
@@ -1043,8 +1043,11 @@ function buildBedrockSpec(input: RuntimeSpecInput): Docker.ContainerCreateOption
     `GID=${env.PGID}`,
     `EULA=TRUE`, // accepted by creating the server through the manager
     `SERVER_NAME=${input.sessionName}`,
-    `SERVER_PORT=${ports.game}`, // IPv4 UDP
+    `SERVER_PORT=${ports.game}`, // TCP + UDP (IPv4)
     `SERVER_PORT_V6=${ports.rawSocket}`, // IPv6 UDP
+    // NetherNet, the only connection Bedrock 1.26.66 accepts, starts on TCP; keep its
+    // gameplay UDP on the game port so the existing UDP binding and forward carry it.
+    `SERVER_UDP_PORTS=${ports.game}`,
     `MAX_PLAYERS=${input.maxPlayers}`,
     `LEVEL_NAME=world`,
     `LEVEL_TYPE=${input.map}`, // DEFAULT / FLAT / LEGACY
@@ -1065,6 +1068,7 @@ function buildBedrockSpec(input: RuntimeSpecInput): Docker.ContainerCreateOption
       ? {}
       : {
           ExposedPorts: {
+            [portKey(ports.game, "tcp")]: {},
             [portKey(ports.game, "udp")]: {},
             [portKey(ports.rawSocket, "udp")]: {},
           },
@@ -1075,6 +1079,7 @@ function buildBedrockSpec(input: RuntimeSpecInput): Docker.ContainerCreateOption
         ? { NetworkMode: "host" }
         : {
             PortBindings: {
+              [portKey(ports.game, "tcp")]: [{ HostPort: String(ports.game) }],
               [portKey(ports.game, "udp")]: [{ HostPort: String(ports.game) }],
               [portKey(ports.rawSocket, "udp")]: [{ HostPort: String(ports.rawSocket) }],
             },

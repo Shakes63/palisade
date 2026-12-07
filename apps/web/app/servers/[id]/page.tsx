@@ -664,7 +664,7 @@ function DeleteConfirm({
 }
 
 function Overview({ server, onChanged }: { server: ServerSummary; onChanged: () => void }) {
-  // Minecraft Java's game port is TCP + has no Steam query; Bedrock is UDP with no
+  // Minecraft Java's game port is TCP + has no Steam query; Bedrock is TCP + UDP with no
   // query either; Icarus + Bedrock have no RCON and no numeric mod list.
   const isIcarus = server.game === Game.ICARUS;
   const isBedrock = server.game === Game.BEDROCK;

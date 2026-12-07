@@ -352,7 +352,7 @@ export function UnofficialListHelp({
             />
             <p className="pt-1 leading-snug text-slate-400">
               The server name <span className="font-mono text-slate-200">{serverName}</span> shows in your
-              server list. Online, friends use your public IP (forward UDP {queryPort ?? 19132}).
+              server list. Online, friends use your public IP (forward TCP + UDP {queryPort ?? 19132}).
             </p>
           </div>
         ) : icarus ? (

@@ -357,7 +357,7 @@ async function buildBedrock(config: ServerConfigValues) {
 }
 
 describe("buildContainerSpec (Bedrock / itzg)", () => {
-  it("uses the bedrock image, accepts EULA, and publishes both UDP ports (no RCON)", async () => {
+  it("uses the bedrock image, accepts EULA, and publishes TCP + UDP game ports (no RCON)", async () => {
     const spec = await buildBedrock({ values: {} });
     expect(spec.Image).toBe("itzg/minecraft-bedrock-server:latest");
     const env = envOf(spec);
@@ -368,10 +368,12 @@ describe("buildContainerSpec (Bedrock / itzg)", () => {
     expect(env).toContain("MAX_PLAYERS=10");
     expect(env).toContain("LEVEL_TYPE=FLAT"); // the map field carries the world type
     expect(env).toContain("LEVEL_NAME=world");
-    // IPv4 + IPv6 UDP; no TCP / RCON port
+    expect(env).toContain("SERVER_UDP_PORTS=19132");
+    // TCP + UDP on the game port, UDP on the IPv6 port; no RCON port
+    expect(spec.HostConfig?.PortBindings?.["19132/tcp"]).toEqual([{ HostPort: "19132" }]);
     expect(spec.HostConfig?.PortBindings?.["19132/udp"]).toEqual([{ HostPort: "19132" }]);
     expect(spec.HostConfig?.PortBindings?.["19133/udp"]).toEqual([{ HostPort: "19133" }]);
-    expect(Object.keys(spec.HostConfig?.PortBindings ?? {}).some((k) => k.endsWith("/tcp"))).toBe(false);
+    expect(Object.keys(spec.HostConfig?.PortBindings ?? {})).toHaveLength(3);
     expect((spec.HostConfig?.Binds ?? []).some((b) => b.endsWith(":/data"))).toBe(true);
   });
 

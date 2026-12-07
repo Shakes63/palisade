@@ -26,7 +26,7 @@ export const IMAGES: Record<Game, string> = {
   // runs it under Wine. Env-driven (writes ServerSettings.ini itself). No RCON.
   [Game.ICARUS]: "mornedhels/icarus-server:latest",
   // itzg/minecraft-bedrock-server — downloads Mojang's Bedrock server on boot, writes
-  // server.properties from env. UDP (19132/19133). No RCON (console via stdin only).
+  // server.properties from env. TCP+UDP 19132, UDP 19133. No RCON (console via stdin only).
   [Game.BEDROCK]: "itzg/minecraft-bedrock-server:latest",
   // lloesche/valheim-server — installs the native Linux Valheim server via SteamCMD on
   // boot; env-driven (SERVER_NAME/WORLD_NAME/SERVER_PASS…). UDP (2456/2457). No RCON.
