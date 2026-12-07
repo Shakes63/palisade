@@ -39,6 +39,8 @@ export const SettingKeys = {
   PfsenseTargetIp: "pfsense_target_ip", // the LAN IP the game servers bind on
   // Which router the port-forward integration drives: "pfsense" (default), "unifi" or "mikrotik".
   PortForwardRouter: "port_forward_router",
+  // "true": a server's forwards are created when it starts and deleted when it stops.
+  PortForwardFollowState: "port_forward_follow_state",
   // UniFi Network API (API key from Settings → Control Plane → Integrations).
   UnifiHost: "unifi_host",
   UnifiApiKey: "unifi_api_key", // secret

@@ -1,5 +1,5 @@
 import { BadGatewayException, BadRequestException, Injectable, Logger, NotFoundException } from "@nestjs/common";
-import { Game, DEFAULT_PORTS, GAME_LABELS } from "@ark/shared";
+import { Game, DEFAULT_PORTS, GAME_LABELS, LIVE_STATES, type ServerState } from "@ark/shared";
 import { PrismaService } from "../prisma/prisma.service";
 import { ManagerSettingsService, SettingKeys } from "../manager-settings/manager-settings.service";
 import { forwardSpec, type ForwardPort } from "../catalog/ports";
@@ -478,6 +478,43 @@ export class PortForwardsService {
    * gone. Returns how many rules were removed.
    */
   async removeForServer(s: ForwardableServer): Promise<number> {
+    const others = await this.prisma.server.findMany({ where: { id: { not: s.id } } });
+    return this.removeOurRules(s, others as ForwardableServer[], "with server");
+  }
+
+  private followQueue: Promise<void> = Promise.resolve();
+
+  /** State-change hook: when Settings asks for it, a server's forwards exist only
+   *  while it runs. Queued so a quick start/stop never races on the router. */
+  followState(serverId: string): void {
+    this.followQueue = this.followQueue.then(() => this.follow(serverId)).catch((e) => {
+      this.logger.warn(`Port-forward follow failed for ${serverId}: ${(e as Error).message}`);
+    });
+  }
+
+  /** Bring every server's forwards in line with its state, e.g. right after the setting is turned on. */
+  async followAll(): Promise<void> {
+    for (const { id } of await this.prisma.server.findMany({ select: { id: true } })) this.followState(id);
+  }
+
+  private async follow(serverId: string): Promise<void> {
+    if ((await this.settings.get(SettingKeys.PortForwardFollowState)) !== "true") return;
+    if (!(await this.client())) return;
+    const s = await this.prisma.server.findUnique({ where: { id: serverId } });
+    if (!s) return;
+    if (LIVE_STATES.includes(s.state as ServerState)) {
+      await this.apply(s.id);
+      return;
+    }
+    const running = await this.prisma.server.findMany({
+      where: { id: { not: s.id }, state: { in: LIVE_STATES } },
+    });
+    await this.removeOurRules(s, running as ForwardableServer[], "while server is stopped:");
+  }
+
+  /** Delete the Palisade-made rules for `s` that point at our target, except
+   *  ports one of `keepFor` also forwards. Best-effort; returns how many went. */
+  private async removeOurRules(s: ForwardableServer, keepFor: ForwardableServer[], why: string): Promise<number> {
     let c: RouterClient | null;
     try {
       c = await this.client();
@@ -488,10 +525,7 @@ export class PortForwardsService {
     try {
       const view = await this.viewFor(s);
       const rules = await c.list();
-      const others = await this.prisma.server.findMany({ where: { id: { not: s.id } } });
-      const stillNeeded = new Set(
-        others.flatMap((o) => this.specFor(o as ForwardableServer).map((f) => `${f.port}/${f.proto}`)),
-      );
+      const stillNeeded = new Set(keepFor.flatMap((o) => this.specFor(o).map((f) => `${f.port}/${f.proto}`)));
       const doomed = new Map<string, RouterRule>();
       for (const f of view.forwards) {
         if (f.ruleId == null || stillNeeded.has(`${f.port}/${f.proto}`)) continue;
@@ -502,7 +536,7 @@ export class PortForwardsService {
       await c.remove([...doomed.values()]);
       await c.commit();
       for (const r of doomed.values()) {
-        this.logger.log(`${ROUTER_LABELS[c.kind]} forward removed with server "${s.name}": ${r.ports}/${r.proto}`);
+        this.logger.log(`${ROUTER_LABELS[c.kind]} forward removed ${why} "${s.name}": ${r.ports}/${r.proto}`);
       }
       return doomed.size;
     } catch (e) {

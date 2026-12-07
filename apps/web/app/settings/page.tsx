@@ -36,6 +36,7 @@ export default function SettingsPage() {
   // Which router the port-forward integration drives. Unset reads as pfSense so
   // installs that predate UniFi support keep their forwards untouched.
   const [portForwardRouter, setPortForwardRouter] = useState<"pfsense" | "unifi" | "mikrotik">("pfsense");
+  const [followState, setFollowState] = useState(false);
   const [unifiHost, setUnifiHost] = useState("");
   const [unifiApiKey, setUnifiApiKey] = useState("");
   const [unifiSite, setUnifiSite] = useState("default");
@@ -89,6 +90,7 @@ export default function SettingsPage() {
           setPortForwardRouter(
             v.port_forward_router === "unifi" ? "unifi" : v.port_forward_router === "mikrotik" ? "mikrotik" : "pfsense",
           );
+          setFollowState(v.port_forward_follow_state === "true");
           if (typeof v.unifi_host === "string") setUnifiHost(v.unifi_host);
           if (typeof v.unifi_site === "string" && v.unifi_site) setUnifiSite(v.unifi_site);
           if (typeof v.unifi_target_ip === "string") setUnifiTargetIp(v.unifi_target_ip);
@@ -185,7 +187,7 @@ export default function SettingsPage() {
     portForwardRouter === "unifi" ? unifiTargetIp : portForwardRouter === "mikrotik" ? mikrotikTargetIp : pfsenseTargetIp;
   const targetIpBad = badTargetIp(activeTargetIp);
   const savePortForwarding = () => {
-    const body: Record<string, string> = { portForwardRouter };
+    const body: Record<string, string | boolean> = { portForwardRouter, portForwardFollowState: followState };
     if (portForwardRouter === "unifi") {
       body.unifiHost = unifiHost;
       body.unifiSite = unifiSite;
@@ -753,6 +755,22 @@ export default function SettingsPage() {
               )}
               {pfTestMsg && <p className="mt-2 text-sm text-slate-400">{pfTestMsg}</p>}
             </div>
+            <label className="flex items-start gap-3 text-sm text-slate-200">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4"
+                checked={followState}
+                onChange={(e) => setFollowState(e.target.checked)}
+              />
+              <span>
+                Open forwards only while a server runs
+                <span className="mt-1 block text-xs font-normal text-slate-500">
+                  A server&apos;s forwards are created when it starts and deleted when it stops or crashes. Only rules
+                  Palisade made are removed, and never a port another running server still uses. Turning this on
+                  also removes the forwards of servers that are already stopped.
+                </span>
+              </span>
+            </label>
             <CardSave card="portforwarding" onClick={savePortForwarding} disabled={targetIpBad} />
           </div>
         </>

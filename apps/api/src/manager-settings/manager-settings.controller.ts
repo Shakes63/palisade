@@ -14,6 +14,7 @@ import {
 } from "class-validator";
 import { ManagerSettingsService, SettingKeys } from "./manager-settings.service";
 import { SchedulerService } from "../scheduler/scheduler.service";
+import { PortForwardsService } from "../portforwards/portforwards.service";
 import { IsRouterHost, IsTargetIp } from "../portforwards/router";
 import { MinRole } from "../auth/min-role.decorator";
 import { LOG_LEVELS, type LogLevel } from "@ark/shared";
@@ -38,6 +39,7 @@ export class UpdateSettingsBody {
   @IsOptional() @IsString() pfsenseApiKey?: string;
   @IsOptional() @IsTargetIp() pfsenseTargetIp?: string;
   @IsOptional() @IsIn(["pfsense", "unifi", "mikrotik"]) portForwardRouter?: "pfsense" | "unifi" | "mikrotik";
+  @IsOptional() @IsBoolean() portForwardFollowState?: boolean;
   @IsOptional() @IsRouterHost(() => "unifi") unifiHost?: string;
   @IsOptional() @IsString() unifiApiKey?: string;
   @IsOptional() @IsString() unifiSite?: string;
@@ -136,6 +138,10 @@ export class ManagerSettingsController {
     if (body.unifiSite !== undefined) await this.settings.set(SettingKeys.UnifiSite, body.unifiSite.trim());
     if (body.unifiTargetIp !== undefined)
       await this.settings.set(SettingKeys.UnifiTargetIp, body.unifiTargetIp.trim());
+    if (body.portForwardFollowState !== undefined) {
+      await this.settings.set(SettingKeys.PortForwardFollowState, String(body.portForwardFollowState));
+      if (body.portForwardFollowState) await this.moduleRef.get(PortForwardsService, { strict: false }).followAll();
+    }
     if (body.oidcIssuer !== undefined) await this.settings.set(SettingKeys.OidcIssuer, body.oidcIssuer.trim());
     if (body.oidcClientId !== undefined) await this.settings.set(SettingKeys.OidcClientId, body.oidcClientId.trim());
     if (body.oidcClientSecret) await this.settings.set(SettingKeys.OidcClientSecret, body.oidcClientSecret.trim());

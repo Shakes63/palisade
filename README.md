@@ -402,6 +402,11 @@ next time it starts.
 | UniFi | Same port-forward management on a UniFi OS console (Dream Machine, Cloud Gateway, Cloud Key) | An API key from the Network app (Settings → Control Plane → Integrations) on Network 9.0+, created by a full admin, plus the site name (`default` unless multi-site). Pick **UniFi** under Settings → Integrations → Port forwarding, then **Test connection** and **Test write access** (see [Checking write access](#checking-router-write-access)). |
 | MikroTik RouterOS | Same port-forward management on RouterOS 7.1+ | Enable the `www-ssl` service (IP → Services) and create a dedicated user with the `api`, `rest-api` (7.13+), `read`, and `write` policies — the built-in `read`/`write` groups grant far more than needed, so make a custom group and restrict the user to the Palisade host's source address. REST uses HTTP Basic auth, so enter the user's name and password. The WAN field takes an interface **or** interface-list name (`WAN` in the stock config). **Test connection** reads; **Test write access** proves write (see [Checking write access](#checking-router-write-access)). |
 
+With any of the three routers, **Open forwards only while a server runs**
+(Settings → Integrations → Port forwarding) creates a server's forwards when
+it starts and deletes them when it stops or crashes. Only rules Palisade made
+are removed, and never a port another running server still uses.
+
 **CurseForge terms:** the mod browser uses the CurseForge API read-only to
 search and display mods; it never downloads or redistributes mod files — the
 game servers fetch mods themselves through official integrations. Bring your

@@ -1,8 +1,9 @@
-import { BadRequestException, Injectable, Logger } from "@nestjs/common";
+import { BadRequestException, Injectable, Logger, Optional } from "@nestjs/common";
 import { ServerState, canTransition, EventType, RealtimeTopic } from "@ark/shared";
 import { PrismaService } from "../prisma/prisma.service";
 import { EventsService } from "../events/events.service";
 import { RealtimeGateway } from "../realtime/realtime.gateway";
+import { PortForwardsService } from "../portforwards/portforwards.service";
 
 const stateData = (to: ServerState) => ({
   state: to,
@@ -21,6 +22,7 @@ export class StateMachineService {
     private readonly prisma: PrismaService,
     private readonly events: EventsService,
     private readonly realtime: RealtimeGateway,
+    @Optional() private readonly portforwards?: PortForwardsService,
   ) {}
 
   /** Per-server queue: state changes for one server run one at a time. Without it,
@@ -72,6 +74,7 @@ export class StateMachineService {
       data: { from, to, ...data },
     });
     this.logger.log(`${serverId}: ${from} → ${to}`);
+    this.portforwards?.followState(serverId);
     return true;
   }
 
@@ -104,6 +107,7 @@ export class StateMachineService {
       data: { from, to, reconcile: true },
     });
     this.logger.log(`${serverId}: ${from} → ${to} (reconcile: ${reason})`);
+    this.portforwards?.followState(serverId);
   }
 
   async current(serverId: string): Promise<ServerState> {
