@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Check, Pencil, Plus, Trash2, Unlink, Users, X } from "lucide-react";
+import { Check, KeyRound, Pencil, Plus, Trash2, Unlink, Users, X } from "lucide-react";
 import { ROLES, type Role, type ServerSummary, type UserAccessDto, type UserDto } from "@ark/shared";
 import { apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
 import { confirmDialog } from "@/components/dialogs";
@@ -225,6 +225,55 @@ function UserEditor({
   );
 }
 
+/** Inline form to set a user's password for them. */
+function PasswordReset({ user, onDone }: { user: UserDto; onDone: () => void }) {
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const save = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await apiPost(`/users/${user.id}/password`, { password });
+      onDone();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-3 border-t border-slate-700/60 pt-3">
+      <input
+        type="password"
+        className="input"
+        placeholder="New password (8+ chars)"
+        autoComplete="new-password"
+        value={password}
+        onChange={(e) => {
+          setPassword(e.target.value);
+          setErr(null);
+        }}
+      />
+      <p className="text-xs text-slate-500">
+        {user.hasPassword ? "" : "This account was created through SSO; it will also be able to sign in with this password. "}
+        Saving signs {user.username} out everywhere.
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className="btn-primary" onClick={save} disabled={busy || password.length < 8}>
+          <Check className="h-4 w-4" /> Set password
+        </button>
+        <button type="button" className="btn-secondary" onClick={onDone} disabled={busy}>
+          <X className="h-4 w-4" /> Cancel
+        </button>
+        {err && <p className="text-sm text-amber-400">{err}</p>}
+      </div>
+    </div>
+  );
+}
+
 const NEW_USER: AccessDraft = { role: "operator", restricted: false, serverIds: [], clusterIds: [] };
 
 /** Settings card: manage panel accounts, their roles, and which servers they can see. */
@@ -236,6 +285,7 @@ export function UsersCard() {
   const [password, setPassword] = useState("");
   const [draft, setDraft] = useState<AccessDraft>(NEW_USER);
   const [editing, setEditing] = useState<string | null>(null);
+  const [resetting, setResetting] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [addErr, setAddErr] = useState<string | null>(null);
   const [rowErr, setRowErr] = useState<{ id: string; msg: string } | null>(null);
@@ -362,6 +412,20 @@ export function UsersCard() {
                   className="btn-secondary shrink-0"
                   onClick={() => {
                     setRowErr(null);
+                    setEditing(null);
+                    setResetting(resetting === u.id ? null : u.id);
+                  }}
+                  title="Reset password"
+                  aria-label={`Reset password for ${u.username}`}
+                >
+                  <KeyRound className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary shrink-0"
+                  onClick={() => {
+                    setRowErr(null);
+                    setResetting(null);
                     setEditing(editing === u.id ? null : u.id);
                   }}
                   title="Edit role and access"
@@ -387,6 +451,17 @@ export function UsersCard() {
                 </button>
               </div>
               {rowErr?.id === u.id && <p className="mt-2 text-sm text-amber-400">{rowErr.msg}</p>}
+              {resetting === u.id && (
+                <div className="mt-3">
+                  <PasswordReset
+                    user={u}
+                    onDone={() => {
+                      setResetting(null);
+                      load();
+                    }}
+                  />
+                </div>
+              )}
               {editing === u.id && (
                 <div className="mt-3">
                   <UserEditor

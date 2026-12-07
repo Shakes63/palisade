@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
-import { BadRequestException, UnauthorizedException } from "@nestjs/common";
+import { BadRequestException, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
+import * as bcrypt from "bcryptjs";
 import { AuthService } from "./auth.service";
 
 // AuthService user management (GH #73): role defaults to operator, admins are
@@ -74,10 +75,18 @@ function makeService(seed: Row[] = [], grants: { servers?: [string, string][]; c
         for (const { clusterId } of data.clusterAccess.create) clusterAccess.push({ userId: u.id, clusterId });
         return joined(u);
       },
-      update: async ({ where, data }: { where: { id: string }; data: { role?: string; restricted?: boolean } }) => {
+      update: async ({
+        where,
+        data,
+      }: {
+        where: { id: string };
+        data: { role?: string; restricted?: boolean; passwordHash?: string; tokenVersion?: { increment: number } };
+      }) => {
         const u = find(where)!;
         if (data.role !== undefined) u.role = data.role;
         if (data.restricted !== undefined) u.restricted = data.restricted;
+        if (data.passwordHash !== undefined) u.passwordHash = data.passwordHash;
+        if (data.tokenVersion !== undefined) u.tokenVersion += data.tokenVersion.increment;
         return joined(u);
       },
       delete: async ({ where }: { where: { id: string } }) => {
@@ -235,6 +244,23 @@ describe("AuthService.deleteUser", () => {
     expect(await svc.deleteUser("o1")).toEqual({ ok: true });
     expect(await svc.deleteUser("a2")).toEqual({ ok: true });
     expect(users.map((u) => u.id)).toEqual(["a1"]);
+  });
+});
+
+describe("AuthService.resetPassword", () => {
+  it("stores a new bcrypt hash and signs the user out everywhere", async () => {
+    const { svc, users } = makeService([admin(), operator()]);
+    await svc.resetPassword("o1", "newpassword1");
+    const row = users.find((u) => u.id === "o1")!;
+    expect(await bcrypt.compare("newpassword1", row.passwordHash)).toBe(true);
+    expect(row.tokenVersion).toBe(1);
+  });
+
+  it("rejects a short password and 404s an unknown user", async () => {
+    const { svc, users } = makeService([admin(), operator()]);
+    await expect(svc.resetPassword("o1", "short")).rejects.toBeInstanceOf(BadRequestException);
+    await expect(svc.resetPassword("nope", "newpassword1")).rejects.toBeInstanceOf(NotFoundException);
+    expect(users.find((u) => u.id === "o1")!.passwordHash).toBe("x");
   });
 });
 
