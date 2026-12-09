@@ -22,6 +22,52 @@ describe("server state machine", () => {
   });
 });
 
+describe("concurrent transitions", () => {
+  it("logs one Starting → Running when three ready lines land at once", async () => {
+    let state: ServerState = ServerState.Starting;
+    // A slow read, so all three calls would read "Starting" before any write.
+    const findUnique = vi.fn(async () => {
+      const snapshot = state;
+      await new Promise((r) => setTimeout(r, 5));
+      return { name: "Test server", state: snapshot };
+    });
+    const update = vi.fn(async (args: { data: { state: ServerState } }) => {
+      state = args.data.state;
+    });
+    const emit = vi.fn(async () => undefined);
+    const sm = new StateMachineService(
+      { server: { findUnique, update } } as never,
+      { emit } as never,
+      { broadcast: vi.fn() } as never,
+    );
+
+    const results = await Promise.all([
+      sm.transition("srv-1", ServerState.Running),
+      sm.transition("srv-1", ServerState.Running),
+      sm.transition("srv-1", ServerState.Running),
+    ]);
+
+    expect(results.filter(Boolean)).toHaveLength(1);
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(emit).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the queue going after a rejected transition", async () => {
+    const sm = new StateMachineService(
+      {
+        server: {
+          findUnique: vi.fn(async () => ({ name: "s", state: ServerState.Stopped })),
+          update: vi.fn(async () => undefined),
+        },
+      } as never,
+      { emit: vi.fn(async () => undefined) } as never,
+      { broadcast: vi.fn() } as never,
+    );
+    await expect(sm.transition("srv-1", ServerState.Running)).rejects.toThrow(/Illegal/);
+    await expect(sm.transition("srv-1", ServerState.Starting)).resolves.toBe(true);
+  });
+});
+
 describe("runningSince", () => {
   function makeMachine(state: ServerState) {
     const update = vi.fn(async (_args: { data: { state: string; runningSince: Date | null } }) => undefined);

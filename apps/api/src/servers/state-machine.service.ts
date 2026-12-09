@@ -23,15 +23,37 @@ export class StateMachineService {
     private readonly realtime: RealtimeGateway,
   ) {}
 
-  async transition(
+  /** Per-server queue: state changes for one server run one at a time. Without it,
+   *  calls that land together (several ready lines in the same ms) all
+   *  read the old state before any write, and each logs its own transition. */
+  private readonly queues = new Map<string, Promise<unknown>>();
+
+  private serialize<T>(serverId: string, fn: () => Promise<T>): Promise<T> {
+    const next = (this.queues.get(serverId) ?? Promise.resolve()).catch(() => undefined).then(fn);
+    this.queues.set(serverId, next);
+    void next
+      .finally(() => {
+        if (this.queues.get(serverId) === next) this.queues.delete(serverId);
+      })
+      .catch(() => undefined);
+    return next;
+  }
+
+  /** Move a server to `to`. Resolves true when the state changed, false when it
+   *  was already there (e.g. a second ready line for a server now Running). */
+  transition(serverId: string, to: ServerState, data?: Record<string, unknown>): Promise<boolean> {
+    return this.serialize(serverId, () => this.doTransition(serverId, to, data));
+  }
+
+  private async doTransition(
     serverId: string,
     to: ServerState,
     data?: Record<string, unknown>,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const server = await this.prisma.server.findUnique({ where: { id: serverId } });
     if (!server) throw new BadRequestException("Server not found");
     const from = server.state as ServerState;
-    if (from === to) return;
+    if (from === to) return false;
     if (!canTransition(from, to)) {
       throw new BadRequestException(`Illegal transition ${from} → ${to}`);
     }
@@ -50,6 +72,7 @@ export class StateMachineService {
       data: { from, to, ...data },
     });
     this.logger.log(`${serverId}: ${from} → ${to}`);
+    return true;
   }
 
   /**
@@ -58,7 +81,11 @@ export class StateMachineService {
    * container (e.g. Stopped→Running) or to mark a vanished one Stopped/Crashed —
    * neither of which is a legal lifecycle transition. Still logs an event.
    */
-  async force(serverId: string, to: ServerState, reason: string): Promise<void> {
+  force(serverId: string, to: ServerState, reason: string): Promise<void> {
+    return this.serialize(serverId, () => this.doForce(serverId, to, reason));
+  }
+
+  private async doForce(serverId: string, to: ServerState, reason: string): Promise<void> {
     const server = await this.prisma.server.findUnique({ where: { id: serverId } });
     if (!server) return;
     const from = server.state as ServerState;
