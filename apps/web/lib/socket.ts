@@ -20,10 +20,12 @@ export function useRealtime(
       path: "/socket.io",
       auth: { token: getToken() ?? "" },
       query: serverId ? { serverId } : undefined,
-      // HTTP long-polling proxies cleanly through the Next.js rewrite; a raw
-      // WebSocket upgrade does not (Next rewrites don't proxy WS), so polling is
-      // the reliable baseline for the single-container deploy.
-      transports: ["polling"],
+      // Open on HTTP long-polling, which always proxies through the Next.js
+      // rewrite, then upgrade to WebSocket (the Next rewrite proxies the
+      // upgrade too). Polling alone sent a request per realtime message, which
+      // floods any reverse proxy that meters requests; if the upgrade fails,
+      // socket.io stays on polling.
+      transports: ["polling", "websocket"],
     });
     socket.on("message", (msg: RealtimeMessage) => handler.current(msg));
     return () => {
