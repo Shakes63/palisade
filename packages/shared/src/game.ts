@@ -13,7 +13,7 @@ export enum Game {
   MINECRAFT = "MINECRAFT",
   /** Icarus — mornedhels image (SteamCMD under Wine), env-driven; NO network RCON. */
   ICARUS = "ICARUS",
-  /** Minecraft (Bedrock) — itzg bedrock image, env-driven; UDP; NO network RCON. */
+  /** Minecraft (Bedrock) — itzg bedrock image, env-driven; TCP + UDP; NO network RCON. */
   BEDROCK = "BEDROCK",
   /** Valheim — lloesche image (native Linux SteamCMD), env-driven; UDP; NO RCON. */
   VALHEIM = "VALHEIM",
