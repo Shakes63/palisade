@@ -9,6 +9,8 @@ const nextConfig = {
     // truncated every save-archive / mod upload over that and surfaced as an
     // ECONNRESET in the API (GH #10). Match the API's own 1 GiB multer limit.
     middlewareClientMaxBodySize: "1gb",
+    // Next drops proxied requests after 30s; a Steam sign-in waits up to 3 minutes for a phone approval.
+    proxyTimeout: 5 * 60_000,
   },
   // Don't auto-redirect `/socket.io/` → `/socket.io`; that fires before the rewrite
   // and breaks the socket.io polling handshake (it needs the trailing slash).
