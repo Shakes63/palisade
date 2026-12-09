@@ -71,6 +71,29 @@ export async function a2sInfo(host: string, port: number, timeoutMs = 2500): Pro
   return { online: res.readUInt8(off), max: res.readUInt8(off + 1) };
 }
 
+/**
+ * Bedrock's status endpoint on the game port (TCP), served alongside NetherNet
+ * (1.26.66+, where the server no longer answers a RakNet ping). Returns e.g.
+ * {"name":"…","version":"1.26.70","players":0,"maxPlayers":10,…}.
+ */
+export async function bedrockJoinStatus(
+  host: string,
+  port: number,
+  timeoutMs = 2500,
+  fetchImpl: typeof fetch = fetch,
+): Promise<QueryCount> {
+  const res = await fetchImpl(`http://${host}:${port}/v1/join`, {
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!res.ok) throw new Error(`Bedrock /v1/join answered ${res.status}`);
+  const j = (await res.json()) as { players?: unknown; maxPlayers?: unknown };
+  if (typeof j.players !== "number" || !Number.isFinite(j.players)) {
+    throw new Error("Bedrock /v1/join has no player count");
+  }
+  const max = typeof j.maxPlayers === "number" && Number.isFinite(j.maxPlayers) ? j.maxPlayers : null;
+  return { online: j.players, max };
+}
+
 // RakNet's fixed "offline message" magic (identifies unconnected packets).
 const RAKNET_MAGIC = Buffer.from("00ffff00fefefefefdfdfdfd12345678", "hex");
 
