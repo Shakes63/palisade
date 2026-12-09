@@ -6,7 +6,7 @@ import { CryptoService } from "../crypto/crypto.service";
 import { satisfactoryQueryState } from "./satisfactory-api";
 import { containerName } from "../common/naming";
 import { GameEndpointService } from "../docker/game-endpoint.service";
-import { a2sInfo, raknetPing, type QueryCount } from "./query-protocols";
+import { a2sInfo, bedrockJoinStatus, raknetPing, type QueryCount } from "./query-protocols";
 import { ProbeHealthTracker } from "./probe-health";
 import { SightingsService } from "./sightings.service";
 
@@ -37,7 +37,8 @@ const A2S_GAMES = new Set<Game>([
 /**
  * Live player counts for running servers. Strategy per game:
  * - Steam A2S_INFO on the query port (no credentials needed) for the six games above.
- * - RakNet unconnected ping on the game port for Bedrock.
+ * - Bedrock: GET /v1/join on the game port (TCP, NetherNet servers), falling back
+ *   to a RakNet unconnected ping for older RakNet servers.
  * - RCON for the games with no usable query protocol: ASA (EOS — no A2S), Palworld,
  *   Minecraft Java (its Server List Ping isn't worth a third protocol — RCON's `list`
  *   is already wired).
@@ -144,8 +145,15 @@ export class PlayersService {
         }
       }
       if (game === Game.BEDROCK) {
-        const { host, port } = await at(server.gamePort, "udp");
-        const count = await raknetPing(host, port);
+        // NetherNet servers (1.26.66+) ignore the RakNet ping but serve
+        // GET /v1/join on the game port over TCP; older RakNet servers are the
+        // other way round. Try the new one first.
+        const count = await at(server.gamePort, "tcp")
+          .then(({ host, port }) => bedrockJoinStatus(host, port))
+          .catch(async () => {
+            const { host, port } = await at(server.gamePort, "udp");
+            return raknetPing(host, port);
+          });
         return { online: count.online, max: count.max ?? server.maxPlayers };
       }
       if (game === Game.TERRARIA) {
