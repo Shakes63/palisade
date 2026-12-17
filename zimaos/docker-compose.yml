@@ -48,7 +48,7 @@ x-casaos:
   category: Media
   architectures:
     - amd64
-  version: "1.18.0"
+  version: "1.18.1"
   website: https://github.com/Shakes63/palisade
   repo: https://github.com/Shakes63/palisade
   support: https://github.com/Shakes63/palisade/issues
