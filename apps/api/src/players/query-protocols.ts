@@ -80,12 +80,14 @@ export async function bedrockJoinStatus(
   host: string,
   port: number,
   timeoutMs = 2500,
-  fetchImpl: typeof fetch = fetch,
 ): Promise<QueryCount> {
-  const res = await fetchImpl(`http://${host}:${port}/v1/join`, {
+  const res = await fetch(`http://${host}:${port}/v1/join`, {
     signal: AbortSignal.timeout(timeoutMs),
   });
-  if (!res.ok) throw new Error(`Bedrock /v1/join answered ${res.status}`);
+  if (!res.ok) {
+    await res.body?.cancel();
+    throw new Error(`Bedrock /v1/join answered ${res.status}`);
+  }
   const j = (await res.json()) as { players?: unknown; maxPlayers?: unknown };
   if (typeof j.players !== "number" || !Number.isFinite(j.players)) {
     throw new Error("Bedrock /v1/join has no player count");

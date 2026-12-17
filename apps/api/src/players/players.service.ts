@@ -145,9 +145,7 @@ export class PlayersService {
         }
       }
       if (game === Game.BEDROCK) {
-        // NetherNet servers (1.26.66+) ignore the RakNet ping but serve
-        // GET /v1/join on the game port over TCP; older RakNet servers are the
-        // other way round. Try the new one first.
+        // NetherNet (1.26.66+) ignores the RakNet ping; older servers don't serve /v1/join.
         const count = await at(server.gamePort, "tcp")
           .then(({ host, port }) => bedrockJoinStatus(host, port))
           .catch(async () => {
