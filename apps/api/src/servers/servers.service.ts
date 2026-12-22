@@ -241,6 +241,11 @@ const startupDeadlineMs = (game: Game): number =>
  *  the world save, logs, and a backup snapshot so a running server can't wedge the box. */
 const DISK_RUNTIME_FLOOR_MB = 2048;
 
+/** ARK: Survival Ascended runs under Proton, which aborts ("create_view: Assertion")
+ *  when the game needs more memory mappings than the host's vm.max_map_count allows.
+ *  Linux's default is 65530; Dragontopia peaks near 101k. Below this, warn on start. */
+export const ASA_MIN_MAX_MAP_COUNT = 262_144;
+
 @Injectable()
 export class ServersService implements OnApplicationBootstrap, OnApplicationShutdown {
   private readonly logger = new Logger(ServersService.name);
@@ -1106,6 +1111,7 @@ export class ServersService implements OnApplicationBootstrap, OnApplicationShut
     // but not a restart-in-place, which re-uses files already on disk. A near-full
     // volume corrupts a fresh install and starves a running server's saves.
     if (!opts.force) await this.assertDiskAvailable(id);
+    if (!opts.force) await this.warnIfLowMaxMapCount(id);
     return this.withLock(id, () => this.doStart(id, opts.onAdmitted));
   }
 
@@ -1247,6 +1253,34 @@ export class ServersService implements OnApplicationBootstrap, OnApplicationShut
       `Not enough disk to ${cold ? "install" : "start"} ${GAME_LABELS[game]}: ` +
         `need ~${gb(needMb)} GB free, only ${gb(freeMb)} GB available. Free up space and try again.`,
     );
+  }
+
+  /**
+   * Warn (without blocking) before an ASA start when the host's vm.max_map_count is
+   * too low: the server loads, then Proton aborts a few minutes in and the container
+   * restarts in a loop with no hint why. vm.* sysctls aren't namespaced, so the
+   * container reads the host's value.
+   */
+  private async warnIfLowMaxMapCount(id: string): Promise<void> {
+    const server = await this.prisma.server.findUnique({ where: { id }, select: { game: true } });
+    if (server?.game !== Game.ASA) return;
+    const count = await this.sampleMaxMapCount();
+    if (count === null || count >= ASA_MIN_MAX_MAP_COUNT) return;
+    await this.events.emit({
+      type: EventType.Warning,
+      message:
+        `vm.max_map_count is ${count} on this host. Large ARK maps such as Dragontopia need more, ` +
+        `and the server will crash and restart a few minutes after loading. On the host run ` +
+        `"sysctl -w vm.max_map_count=262144" (on Unraid, also add that line to /boot/config/go).`,
+      serverId: id,
+    });
+  }
+
+  /** The host's vm.max_map_count, or null if it can't be read. Split out so tests can stub it. */
+  private async sampleMaxMapCount(): Promise<number | null> {
+    const raw = await readFile("/proc/sys/vm/max_map_count", "utf8").catch(() => null);
+    const n = raw === null ? NaN : Number(raw.trim());
+    return Number.isFinite(n) ? n : null;
   }
 
   /** Free space (MB) on the data volume. Split out so tests can stub it. */

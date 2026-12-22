@@ -288,4 +288,5 @@ export function neuterGuards(service: unknown): void {
   svc.assertPortsFree = async () => undefined;
   svc.assertRamAvailable = async () => undefined;
   svc.assertDiskAvailable = async () => undefined; // host-disk-independent
+  svc.sampleMaxMapCount = async () => null; // host-sysctl-independent
 }

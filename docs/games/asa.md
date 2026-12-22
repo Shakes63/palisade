@@ -16,3 +16,4 @@ Big: ~13 GB depot (15 GB disk preflight), and plan on ~16 GB RAM for a populated
 - The MOTD must flow through the panel: POK rewrites the `[MessageOfTheDay]` INI section from env vars on every launch, stripping anything written to the file directly.
 - BattlEye can be toggled off per server (`BATTLEYE=FALSE`).
 - ASA wants a high file-descriptor limit; the container is started with `nofile` 100000 because the image cannot raise it itself.
+- Host requirement: ASA runs under Proton and needs `vm.max_map_count=262144` like the other Proton games (Linux default is 65530). Below that, large maps load, then crash a few minutes in with a `create_view` assertion and restart in a loop. Palisade logs a warning before each ASA start when the host value is too low.

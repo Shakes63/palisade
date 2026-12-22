@@ -161,7 +161,7 @@ manager injects config, watches logs, and talks RCON/telnet/query protocols.
   echo "JWT_SECRET=$(openssl rand -hex 32)"
   ```
 
-- For the Wine/Proton games (Icarus, Enshrouded, V Rising, Sons of the Forest, LiF:YO), the **host** needs a larger
+- For the Wine/Proton games (ARK: Survival Ascended, Icarus, Enshrouded, V Rising, Sons of the Forest, LiF:YO), the **host** needs a larger
   mmap limit or the server crashes on boot:
 
   ```bash
