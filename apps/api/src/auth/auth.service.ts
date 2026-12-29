@@ -357,6 +357,9 @@ export class AuthService {
       where: { id },
       data: { passwordHash, hasPassword: true, tokenVersion: { increment: 1 } },
     });
+    // The bumped token version only stops REST calls; this makes the realtime
+    // gateway recheck and drop the user's open sockets too.
+    this.access.notifyChanged(id);
     return { ok: true };
   }
 

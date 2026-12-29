@@ -256,6 +256,12 @@ describe("AuthService.resetPassword", () => {
     expect(row.tokenVersion).toBe(1);
   });
 
+  it("drops the user's open realtime sockets", async () => {
+    const { svc, access } = makeService([admin(), operator()]);
+    await svc.resetPassword("o1", "newpassword1");
+    expect(access.notifyChanged).toHaveBeenCalledWith("o1");
+  });
+
   it("rejects a short password and 404s an unknown user", async () => {
     const { svc, users } = makeService([admin(), operator()]);
     await expect(svc.resetPassword("o1", "short")).rejects.toBeInstanceOf(BadRequestException);
