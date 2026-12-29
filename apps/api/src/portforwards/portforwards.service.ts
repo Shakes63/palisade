@@ -485,8 +485,23 @@ export class PortForwardsService {
    * gone. Returns how many rules were removed.
    */
   async removeForServer(s: ForwardableServer): Promise<number> {
-    const others = await this.prisma.server.findMany({ where: { id: { not: s.id } } });
-    return (await this.removeOurRules(s, others as ForwardableServer[], "with server")).length;
+    let removed = 0;
+    // On the follow queue, so a stop still in flight can't park these ports again
+    // after they've been forgotten.
+    await this.enqueue(async () => {
+      const others = (await this.prisma.server.findMany({ where: { id: { not: s.id } } })) as ForwardableServer[];
+      removed = (await this.removeOurRules(s, others, "with server")).length;
+      // Forget the forwards parked for this server, or the next server on the same
+      // port would get them. Keep a port another server still uses.
+      const parked = await this.loadParked();
+      const ports = this.specFor(s);
+      const otherPorts = new Set(others.flatMap((o) => this.specFor(o).map((f) => `${f.port}/${f.proto}`)));
+      const kept = parked.filter(
+        (p) => otherPorts.has(`${p.port}/${p.proto}`) || !ports.some((f) => f.port === p.port && f.proto === p.proto),
+      );
+      if (kept.length !== parked.length) await this.saveParked(kept);
+    }, `deleted server ${s.id}`);
+    return removed;
   }
 
   private followQueue: Promise<void> = Promise.resolve();
@@ -533,10 +548,12 @@ export class PortForwardsService {
     const running = await this.prisma.server.findMany({
       where: { id: { not: s.id }, state: { in: LIVE_STATES } },
     });
-    const removed = await this.removeOurRules(s as ForwardableServer, running as ForwardableServer[], "while server is stopped:", {
+    // Recorded before anything is deleted: if the router fails partway, the rules
+    // already gone are still remembered, and restore() skips any that survived.
+    await this.removeOurRules(s as ForwardableServer, running as ForwardableServer[], "while server is stopped:", {
       skipDisabled: true,
+      beforeRemove: async (doomed) => this.saveParked([...(await this.loadParked()), ...doomed]),
     });
-    if (removed.length > 0) await this.saveParked([...(await this.loadParked()), ...removed]);
   }
 
   /** Re-create the parked rules for `ports` (every parked rule when null), each
@@ -584,7 +601,7 @@ export class PortForwardsService {
     s: ForwardableServer,
     keepFor: ForwardableServer[],
     why: string,
-    opts: { skipDisabled?: boolean } = {},
+    opts: { skipDisabled?: boolean; beforeRemove?: (doomed: ParkedForward[]) => Promise<void> } = {},
   ): Promise<ParkedForward[]> {
     let c: RouterClient | null;
     try {
@@ -608,6 +625,7 @@ export class PortForwardsService {
         removed.push({ port: f.port, proto: f.proto, label: f.label, name: rule.name });
       }
       if (doomed.size === 0) return [];
+      await opts.beforeRemove?.(removed);
       await c.remove([...doomed.values()]);
       await c.commit();
       for (const r of doomed.values()) {
