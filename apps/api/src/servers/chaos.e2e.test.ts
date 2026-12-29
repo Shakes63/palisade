@@ -230,3 +230,34 @@ describe("preflight: disk space", () => {
     );
   });
 });
+
+describe("preflight: vm.max_map_count (ASA under Proton)", () => {
+  // Reads a host sysctl, so drive the check directly with the read stubbed.
+  const run = async (game: Game, count: number | null) => {
+    const row = makeRow({ game, id: `maps-${game}`, map: "map" });
+    const { service, emitted } = await makeService(row, new FakeDocker());
+    const svc = service as unknown as Record<string, unknown>;
+    svc.sampleMaxMapCount = async () => count;
+    await (svc.warnIfLowMaxMapCount as (id: string) => Promise<void>).call(svc, row.id);
+    return emitted.filter((e) => /max_map_count/.test(e.message));
+  };
+
+  it("warns before an ASA start when the host is at Linux's default cap", async () => {
+    const warnings = await run(Game.ASA, 65530);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.message).toMatch(/65530/);
+    expect(warnings[0]?.message).toMatch(/sysctl -w vm\.max_map_count=262144/);
+  });
+
+  it("stays quiet at the recommended cap", async () => {
+    expect(await run(Game.ASA, 262144)).toHaveLength(0);
+  });
+
+  it("stays quiet when the value can't be read", async () => {
+    expect(await run(Game.ASA, null)).toHaveLength(0);
+  });
+
+  it("only checks ARK: Survival Ascended", async () => {
+    expect(await run(Game.MINECRAFT, 65530)).toHaveLength(0);
+  });
+});
