@@ -347,6 +347,22 @@ export class AuthService {
     return AuthService.toDto(user);
   }
 
+  /** Set a user's password for them and sign them out everywhere. */
+  async resetPassword(id: string, password: string): Promise<{ ok: true }> {
+    if (password.length < 8) throw new BadRequestException("Password must be 8+ chars");
+    const target = await this.prisma.user.findUnique({ where: { id }, select: { id: true } });
+    if (!target) throw new NotFoundException("User not found");
+    const passwordHash = await bcrypt.hash(password, 12);
+    await this.prisma.user.update({
+      where: { id },
+      data: { passwordHash, hasPassword: true, tokenVersion: { increment: 1 } },
+    });
+    // The bumped token version only stops REST calls; this makes the realtime
+    // gateway recheck and drop the user's open sockets too.
+    this.access.notifyChanged(id);
+    return { ok: true };
+  }
+
   async deleteUser(id: string) {
     const count = await this.prisma.user.count();
     if (count <= 1) throw new BadRequestException("Cannot delete the last user");

@@ -19,6 +19,10 @@ class CreateUserBody extends UserAccessBody {
   @IsString() @MinLength(8) password!: string;
 }
 
+class ResetPasswordBody {
+  @IsString() @MinLength(8) password!: string;
+}
+
 @MinRole("admin")
 @Controller("users")
 export class UsersController {
@@ -38,6 +42,11 @@ export class UsersController {
   @Patch(":id")
   update(@Param("id") id: string, @Body() body: UserAccessBody) {
     return this.auth.updateUser(id, body);
+  }
+
+  @Post(":id/password")
+  resetPassword(@Param("id") id: string, @Body() body: ResetPasswordBody) {
+    return this.auth.resetPassword(id, body.password);
   }
 
   @Delete(":id/sso")

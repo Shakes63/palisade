@@ -476,6 +476,10 @@ clusters. A cluster grant covers every server in that cluster, including ones
 added later. Restricted users only see what they were granted, and they
 cannot create or import servers. Admins always see everything.
 
+If someone forgets their password, an admin can set a new one from the
+user's row in Settings → Users. That signs the user out everywhere, and it
+also gives an SSO-only account a password it can sign in with.
+
 ### Single sign-on (SSO)
 
 Palisade can also sign users in through any OpenID Connect (OIDC) provider, such as
