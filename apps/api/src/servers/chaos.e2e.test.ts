@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, beforeEach, vi } from "vitest";
 import { Game, ServerState } from "@ark/shared";
-import { FakeDocker, makeRow, makeService, neuterGuards, setupE2eEnv, startServer } from "./lifecycle-harness";
+import { FakeDocker, makeRow, makeService, neuterGuards, setupE2eEnv, startServer, type ServerRow } from "./lifecycle-harness";
 
 /**
  * Chaos E2E: injects the failure modes we've actually hit in production and
@@ -13,8 +13,23 @@ import { FakeDocker, makeRow, makeService, neuterGuards, setupE2eEnv, startServe
 beforeAll(setupE2eEnv);
 
 const MINECRAFT_READY = '[Server thread/INFO]: Done (8.488s)! For help, type "help"';
-/** Flush the fake-Docker log replay + the service's async onReady/onExit chains. */
-const tick = () => new Promise((r) => setTimeout(r, 25));
+const WAIT = { timeout: 4_000, interval: 5 };
+
+/** Wait for the `starts`-th container to be up. A start does real file I/O, so how long it takes varies. */
+const untilRunning = (row: ServerRow, docker: FakeDocker, starts: number) =>
+  vi.waitFor(() => {
+    expect(docker.started.length, "containers started").toBe(starts);
+    expect(row.state, "reached the ready marker").toBe(ServerState.Running);
+  }, WAIT);
+
+/** Kill the server three times (CRASH_LIMIT within its 5-min window), letting it come back up in between. */
+const crashToLimit = async (row: ServerRow, docker: FakeDocker) => {
+  for (let i = 1; i <= 3; i++) {
+    await untilRunning(row, docker, i);
+    docker.triggerExit(`container-${i}`);
+  }
+  await vi.waitFor(() => expect(row.state).toBe(ServerState.Crashed), WAIT);
+};
 
 describe("chaos: startup deadline", () => {
   let docker: FakeDocker;
@@ -79,14 +94,10 @@ describe("chaos: crash recovery", () => {
     const { service } = await makeService(row, docker);
     neuterGuards(service); // the watchdog's auto-restart calls the guarded start()
     await startServer(service, row.id);
-    await tick();
-    expect(row.state).toBe(ServerState.Running);
+    await untilRunning(row, docker, 1);
 
     docker.triggerExit("container-1"); // the container process dies
-    await tick();
-
-    expect(docker.started.length, "the watchdog restarted it").toBeGreaterThanOrEqual(2);
-    expect(row.state, "it's back up (re-reaches the ready marker)").toBe(ServerState.Running);
+    await untilRunning(row, docker, 2); // the watchdog restarted it and it's back up
   });
 
   it("stops auto-restarting after the crash-loop limit and notifies", async () => {
@@ -95,14 +106,9 @@ describe("chaos: crash recovery", () => {
     const { service, emitted } = await makeService(row, docker);
     neuterGuards(service);
     await startServer(service, row.id);
-    await tick();
-
-    // Kill it repeatedly. CRASH_LIMIT is 3 within a 5-min window; the 3rd exit
-    // trips the loop guard and auto-restart pauses.
-    for (let i = 1; i <= 3; i++) {
-      docker.triggerExit(`container-${i}`);
-      await tick();
-    }
+    await crashToLimit(row, docker);
+    // Leave time for a restart that shouldn't happen.
+    await new Promise((r) => setTimeout(r, 25));
 
     expect(row.state, "crash-looping server is parked in Crashed, not restarted forever").toBe(
       ServerState.Crashed,
@@ -124,22 +130,15 @@ describe("chaos: crash recovery", () => {
     const { service } = await makeService(row, docker);
     neuterGuards(service);
     await startServer(service, row.id);
-    await tick();
 
-    // Crash it past the loop limit so it parks in Crashed (no restart clears the reason).
-    for (let i = 1; i <= 3; i++) {
-      docker.triggerExit(`container-${i}`);
-      await tick();
-    }
-
-    expect(row.state).toBe(ServerState.Crashed);
+    // Crash it to the loop limit so it parks in Crashed (no restart clears the reason).
+    await crashToLimit(row, docker);
     expect(row.crashReason, "the exit code is captured").toMatch(/exited with code 1/);
     expect(row.crashReason, "the log tail is captured for the UI").toMatch(/UnsupportedClassVersionError/);
     // And a clean restart wipes the stale reason.
     docker.exitCode = 0;
     await startServer(service, row.id);
-    await tick();
-    expect(row.state, "reached ready again").toBe(ServerState.Running);
+    await untilRunning(row, docker, 4);
     expect(row.crashReason, "stale reason cleared on a fresh start").toBeNull();
   });
 });
