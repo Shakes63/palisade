@@ -41,6 +41,8 @@ export const SettingKeys = {
   PortForwardRouter: "port_forward_router",
   // "true": a server's forwards are created when it starts and deleted when it stops.
   PortForwardFollowState: "port_forward_follow_state",
+  // JSON list of the forwards that setting took down while their server was stopped.
+  PortForwardParked: "port_forward_parked",
   // UniFi Network API (API key from Settings → Control Plane → Integrations).
   UnifiHost: "unifi_host",
   UnifiApiKey: "unifi_api_key", // secret

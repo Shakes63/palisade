@@ -765,9 +765,10 @@ export default function SettingsPage() {
               <span>
                 Open forwards only while a server runs
                 <span className="mt-1 block text-xs font-normal text-slate-500">
-                  A server&apos;s forwards are created when it starts and deleted when it stops or crashes. Only rules
-                  Palisade made are removed, and never a port another running server still uses. Turning this on
-                  also removes the forwards of servers that are already stopped.
+                  When a server stops or crashes, the enabled forwards Palisade made for it are taken down, and the
+                  same rules come back when it starts. It never opens a port that wasn&apos;t forwarded before, leaves
+                  rules you disabled alone, and keeps any port another running server still uses. Turning this on
+                  takes down the forwards of servers already stopped; turning it off puts them all back.
                 </span>
               </span>
             </label>

@@ -138,10 +138,10 @@ export class ManagerSettingsController {
     if (body.unifiSite !== undefined) await this.settings.set(SettingKeys.UnifiSite, body.unifiSite.trim());
     if (body.unifiTargetIp !== undefined)
       await this.settings.set(SettingKeys.UnifiTargetIp, body.unifiTargetIp.trim());
-    if (body.portForwardFollowState !== undefined) {
+    // The form sends this on every save, so act only when it actually flips.
+    const followWas = (await this.settings.get(SettingKeys.PortForwardFollowState)) === "true";
+    if (body.portForwardFollowState !== undefined)
       await this.settings.set(SettingKeys.PortForwardFollowState, String(body.portForwardFollowState));
-      if (body.portForwardFollowState) await this.moduleRef.get(PortForwardsService, { strict: false }).followAll();
-    }
     if (body.oidcIssuer !== undefined) await this.settings.set(SettingKeys.OidcIssuer, body.oidcIssuer.trim());
     if (body.oidcClientId !== undefined) await this.settings.set(SettingKeys.OidcClientId, body.oidcClientId.trim());
     if (body.oidcClientSecret) await this.settings.set(SettingKeys.OidcClientSecret, body.oidcClientSecret.trim());
@@ -170,6 +170,12 @@ export class ManagerSettingsController {
       await this.settings.set(SettingKeys.MikrotikTargetIp, body.mikrotikTargetIp.trim());
     if (body.mikrotikWanInterface !== undefined)
       await this.settings.set(SettingKeys.MikrotikWanInterface, body.mikrotikWanInterface.trim());
+    // After every router setting above is saved, so the router is the new one.
+    if (body.portForwardFollowState !== undefined && body.portForwardFollowState !== followWas) {
+      const forwards = this.moduleRef.get(PortForwardsService, { strict: false });
+      if (body.portForwardFollowState) await forwards.followAll();
+      else await forwards.restoreAll();
+    }
 
     // Host overrides. An empty string / null means "defer to the env var again",
     // which is stored as "" and read back as unset by the tri-state getters.

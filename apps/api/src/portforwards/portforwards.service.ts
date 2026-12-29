@@ -64,6 +64,13 @@ export interface ForwardableServer {
   rconPort: number;
 }
 
+/** A Palisade rule "Open forwards only while a server runs" took down while its
+ *  server was stopped; it comes back, under the same name, when a server that
+ *  uses the port starts. */
+interface ParkedForward extends ForwardPort {
+  name: string;
+}
+
 export interface PortForwardsView {
   /** Which router product Settings points at (pfSense unless switched). */
   router: RouterKind;
@@ -479,22 +486,39 @@ export class PortForwardsService {
    */
   async removeForServer(s: ForwardableServer): Promise<number> {
     const others = await this.prisma.server.findMany({ where: { id: { not: s.id } } });
-    return this.removeOurRules(s, others as ForwardableServer[], "with server");
+    return (await this.removeOurRules(s, others as ForwardableServer[], "with server")).length;
   }
 
   private followQueue: Promise<void> = Promise.resolve();
 
-  /** State-change hook: when Settings asks for it, a server's forwards exist only
-   *  while it runs. Queued so a quick start/stop never races on the router. */
-  followState(serverId: string): void {
-    this.followQueue = this.followQueue.then(() => this.follow(serverId)).catch((e) => {
-      this.logger.warn(`Port-forward follow failed for ${serverId}: ${(e as Error).message}`);
+  /** Runs `fn` after every follow step queued before it, so a quick start then stop
+   *  never races on the router. A failure is logged, never thrown at the caller. */
+  private enqueue(fn: () => Promise<void>, what: string): Promise<void> {
+    this.followQueue = this.followQueue.then(fn).catch((e) => {
+      this.logger.warn(`Port-forward follow failed for ${what}: ${(e as Error).message}`);
     });
+    return this.followQueue;
   }
 
-  /** Bring every server's forwards in line with its state, e.g. right after the setting is turned on. */
+  /**
+   * State-change hook for "Open forwards only while a server runs". It never opens
+   * a port that wasn't open before: stopping takes down the server's enabled
+   * Palisade rules and remembers each one, and starting puts back only what was
+   * remembered for that server's ports. A server that never had forwards gets
+   * none, and a rule the admin disabled stays as it is.
+   */
+  followState(serverId: string): void {
+    void this.enqueue(() => this.follow(serverId), serverId);
+  }
+
+  /** The setting was just turned on: take down the forwards of servers already stopped. */
   async followAll(): Promise<void> {
     for (const { id } of await this.prisma.server.findMany({ select: { id: true } })) this.followState(id);
+  }
+
+  /** The setting was just turned off: put back every forward it took down. */
+  restoreAll(): Promise<void> {
+    return this.enqueue(() => this.restore(null), "restore all");
   }
 
   private async follow(serverId: string): Promise<void> {
@@ -503,45 +527,96 @@ export class PortForwardsService {
     const s = await this.prisma.server.findUnique({ where: { id: serverId } });
     if (!s) return;
     if (LIVE_STATES.includes(s.state as ServerState)) {
-      await this.apply(s.id);
+      await this.restore(this.specFor(s as ForwardableServer));
       return;
     }
     const running = await this.prisma.server.findMany({
       where: { id: { not: s.id }, state: { in: LIVE_STATES } },
     });
-    await this.removeOurRules(s, running as ForwardableServer[], "while server is stopped:");
+    const removed = await this.removeOurRules(s as ForwardableServer, running as ForwardableServer[], "while server is stopped:", {
+      skipDisabled: true,
+    });
+    if (removed.length > 0) await this.saveParked([...(await this.loadParked()), ...removed]);
+  }
+
+  /** Re-create the parked rules for `ports` (every parked rule when null), each
+   *  under its old name. A port something else already covers is left alone. */
+  private async restore(ports: ForwardPort[] | null): Promise<void> {
+    const parked = await this.loadParked();
+    const wanted = ports ? parked.filter((p) => ports.some((f) => f.port === p.port && f.proto === p.proto)) : parked;
+    if (wanted.length === 0) return;
+    const c = await this.client();
+    if (!c) return;
+    const rules = await c.list();
+    const created: ParkedForward[] = [];
+    for (const p of wanted) {
+      if (this.matchRule(rules, p, c.targetIp)) continue;
+      await c.create({ port: p.port, proto: p.proto, label: p.label }, p.name);
+      created.push(p);
+    }
+    if (created.length > 0) await c.commit();
+    await this.saveParked(parked.filter((p) => !wanted.includes(p)));
+    for (const p of created) {
+      this.logger.log(`${ROUTER_LABELS[c.kind]} forward restored: ${p.port}/${p.proto} → ${c.targetIp} ("${p.name}")`);
+    }
+  }
+
+  private async loadParked(): Promise<ParkedForward[]> {
+    const raw = await this.settings.get(SettingKeys.PortForwardParked);
+    try {
+      const list = JSON.parse(raw ?? "[]") as ParkedForward[];
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
+  }
+
+  /** Stores the list, one entry per port and protocol. */
+  private async saveParked(list: ParkedForward[]): Promise<void> {
+    const byPort = new Map(list.map((p) => [`${p.port}/${p.proto}`, p]));
+    await this.settings.set(SettingKeys.PortForwardParked, JSON.stringify([...byPort.values()]));
   }
 
   /** Delete the Palisade-made rules for `s` that point at our target, except
-   *  ports one of `keepFor` also forwards. Best-effort; returns how many went. */
-  private async removeOurRules(s: ForwardableServer, keepFor: ForwardableServer[], why: string): Promise<number> {
+   *  ports one of `keepFor` also forwards, and with `skipDisabled` any rule the
+   *  admin disabled. Best-effort; returns what went. */
+  private async removeOurRules(
+    s: ForwardableServer,
+    keepFor: ForwardableServer[],
+    why: string,
+    opts: { skipDisabled?: boolean } = {},
+  ): Promise<ParkedForward[]> {
     let c: RouterClient | null;
     try {
       c = await this.client();
     } catch {
-      return 0;
+      return [];
     }
-    if (!c) return 0;
+    if (!c) return [];
     try {
       const view = await this.viewFor(s);
       const rules = await c.list();
       const stillNeeded = new Set(keepFor.flatMap((o) => this.specFor(o).map((f) => `${f.port}/${f.proto}`)));
       const doomed = new Map<string, RouterRule>();
+      const removed: ParkedForward[] = [];
       for (const f of view.forwards) {
         if (f.ruleId == null || stillNeeded.has(`${f.port}/${f.proto}`)) continue;
         const rule = rules.find((r) => r.id === f.ruleId);
-        if (rule && rule.target === c.targetIp && isPalisadeRule(rule)) doomed.set(rule.id, rule);
+        if (!rule || rule.target !== c.targetIp || !isPalisadeRule(rule)) continue;
+        if (opts.skipDisabled && !rule.enabled) continue;
+        doomed.set(rule.id, rule);
+        removed.push({ port: f.port, proto: f.proto, label: f.label, name: rule.name });
       }
-      if (doomed.size === 0) return 0;
+      if (doomed.size === 0) return [];
       await c.remove([...doomed.values()]);
       await c.commit();
       for (const r of doomed.values()) {
         this.logger.log(`${ROUTER_LABELS[c.kind]} forward removed ${why} "${s.name}": ${r.ports}/${r.proto}`);
       }
-      return doomed.size;
+      return removed;
     } catch (e) {
       this.logger.warn(`Could not remove ${ROUTER_LABELS[c.kind]} forwards for "${s.name}": ${(e as Error).message}`);
-      return 0;
+      return [];
     }
   }
 }
