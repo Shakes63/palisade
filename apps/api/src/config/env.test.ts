@@ -5,7 +5,7 @@ import { loadEnv, resetEnvCache } from "./env";
  *  (GH #6: PUBLIC_BASE_URL="" crashed the container before the empty-as-unset filter). */
 describe("loadEnv", () => {
   const saved: Record<string, string | undefined> = {};
-  const KEYS = ["PUBLIC_BASE_URL", "SECRETS_KEY", "JWT_SECRET", "HOST_DATA_DIR", "TZ"];
+  const KEYS = ["PUBLIC_BASE_URL", "SECRETS_KEY", "JWT_SECRET", "HOST_DATA_DIR", "TZ", "TRUST_CF_CONNECTING_IP"];
 
   beforeEach(() => {
     for (const k of KEYS) saved[k] = process.env[k];
@@ -19,6 +19,17 @@ describe("loadEnv", () => {
       else process.env[k] = saved[k];
     }
     resetEnvCache();
+  });
+
+  it("leaves CF-Connecting-IP untrusted unless TRUST_CF_CONNECTING_IP is on", () => {
+    delete process.env.TRUST_CF_CONNECTING_IP;
+    expect(loadEnv().TRUST_CF_CONNECTING_IP).toBe(false);
+    process.env.TRUST_CF_CONNECTING_IP = "true";
+    resetEnvCache();
+    expect(loadEnv().TRUST_CF_CONNECTING_IP).toBe(true);
+    process.env.TRUST_CF_CONNECTING_IP = "yes";
+    resetEnvCache();
+    expect(loadEnv().TRUST_CF_CONNECTING_IP).toBe(false);
   });
 
   it("treats an empty PUBLIC_BASE_URL as unset (the Unraid blank-field case)", () => {

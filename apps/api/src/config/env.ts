@@ -78,6 +78,14 @@ const schema = z.object({
   // cross-origin requests are denied by default. If you serve the web UI from a
   // different origin than the API, list the allowed origins here
   // (comma-separated, e.g. "https://panel.example.com").
+  // Read the client IP from Cloudflare's CF-Connecting-IP header (login throttle and
+  // the failed-login log line). Off by default: any client can send that header, so
+  // turn it on only when Cloudflare is the only way to reach the panel.
+  TRUST_CF_CONNECTING_IP: z
+    .string()
+    .default("false")
+    .transform((v) => v === "true" || v === "1"),
+
   CORS_ORIGINS: z
     .string()
     .default("")
