@@ -248,6 +248,7 @@ all handled on first start.
 | `DOCKER_HOST` | no | unix socket | Point at `tcp://socket-proxy:2375` for least-privilege Docker access ([docker-socket-proxy](https://github.com/Tecnativa/docker-socket-proxy)). |
 | `PUID` / `PGID` | no | `99` / `100` | Ownership for game files written by the manager (Unraid's `nobody:users` by default). |
 | `TZ` | no | `UTC` | Manager clock; also the default for game containers and schedules (overridable in Settings). |
+| `TRUST_CF_CONNECTING_IP` | no | `false` | `true` = take the client IP for the login rate limit and the failed-login log line from Cloudflare's `CF-Connecting-IP` header. Turn it on **only** when Cloudflare is the only way to reach the panel: otherwise any client can send that header, choose its own IP, get around the login limit and get someone else's address banned. |
 
 ⚙ **Also settable in the UI** (Settings → General → Host & networking). The
 environment variable stays the default; a value saved there overrides it, and
@@ -561,8 +562,8 @@ What's built in:
   version claim checked against the DB on every request — `POST
   /auth/logout-all` instantly invalidates every outstanding token. Login and
   first-run are rate-limited (5/min per client), and each failed login logs
-  a warning with the username and client IP (taken from `CF-Connecting-IP`
-  when present) for fail2ban or CrowdSec to act on. Optional OIDC sign-in uses
+  a warning with the username and client IP for fail2ban or CrowdSec to act
+  on (behind Cloudflare, see `TRUST_CF_CONNECTING_IP`). Optional OIDC sign-in uses
   the authorization code flow with PKCE, state and nonce, and verifies the
   ID token's signature, issuer and audience. The realtime socket requires
   the same token; anonymous connections never receive log or console traffic.

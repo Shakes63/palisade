@@ -1,4 +1,5 @@
 import { isIP } from "node:net";
+import { loadEnv } from "../config/env";
 
 type IpRequest = { headers?: Record<string, string | string[] | undefined>; ips?: string[]; ip?: string };
 
@@ -7,12 +8,25 @@ function header(req: IpRequest, name: string): string | undefined {
   return (Array.isArray(value) ? value[0] : value)?.trim() || undefined;
 }
 
-// Cloudflare overwrites CF-Connecting-IP, but only appends to a client-supplied X-Forwarded-For.
-export function clientIp(req: IpRequest): string | undefined {
-  const cf = header(req, "cf-connecting-ip");
-  if (cf && isIP(cf)) return cf;
-  const first = header(req, "x-forwarded-for")?.split(",")[0]?.trim();
-  return first || req.ips?.[0] || req.ip;
+/**
+ * The client's IP for the login throttle and the failed-login log line.
+ *
+ * CF-Connecting-IP is read only when TRUST_CF_CONNECTING_IP is on: Cloudflare
+ * overwrites it, but without Cloudflare in front any client can send its own.
+ * Otherwise the first X-Forwarded-For hop that is a real IP, then Express's own.
+ * Anything that isn't an IP is skipped, so it never reaches a log a blocker parses.
+ */
+export function clientIp(req: IpRequest, trustCloudflare = loadEnv().TRUST_CF_CONNECTING_IP): string | undefined {
+  if (trustCloudflare) {
+    const cf = header(req, "cf-connecting-ip");
+    if (cf && isIP(cf)) return cf;
+  }
+  const forwarded = header(req, "x-forwarded-for")
+    ?.split(",")
+    .map((hop) => hop.trim())
+    .find((hop) => isIP(hop));
+  if (forwarded) return forwarded;
+  return [req.ips?.[0], req.ip].find((ip): ip is string => !!ip && isIP(ip) !== 0);
 }
 
 /** A user-supplied string made safe for one log line: no control characters, bounded length. */
