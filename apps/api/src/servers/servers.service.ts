@@ -1937,9 +1937,11 @@ export class ServersService implements OnApplicationBootstrap, OnApplicationShut
   private async onReady(id: string): Promise<void> {
     const state = await this.sm.current(id).catch(() => null);
     if (state !== ServerState.Starting) return; // already Running → fires once
+    // Several ready lines can land together in the same ms and
+    // all pass the check above; only the call that actually moved the state goes on.
+    if (!(await this.sm.transition(id, ServerState.Running))) return;
     this.disarmStartDeadline(id); // reached ready in time — cancel the failsafe
     this.disarmSteamRetry(id); // a healthy boot ends the patient-retry cycle
-    await this.sm.transition(id, ServerState.Running);
     // First successful install seeds the golden cache for future servers.
     const server = await this.prisma.server.findUnique({ where: { id } });
     if (server) {
