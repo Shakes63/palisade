@@ -406,4 +406,187 @@ describe("PortForwardsService", () => {
       expect(await service(router).removeForServer(valheim)).toBe(0);
     });
   });
+
+  describe("followState", () => {
+    /** A service whose servers carry a state, with the follow setting on unless `follow` is false. */
+    function following(router: ReturnType<typeof fakeRouter>, servers: (typeof valheim & { state: string })[], follow = true) {
+      const prisma = {
+        server: {
+          findUnique: vi.fn(async ({ where }: { where: { id: string } }) => servers.find((s) => s.id === where.id) ?? null),
+          findMany: vi.fn(async ({ where }: { where?: { id?: { not: string }; state?: { in: string[] } } } = {}) =>
+            servers.filter((s) => s.id !== where?.id?.not && (!where?.state || where.state.in.includes(s.state))),
+          ),
+        },
+      };
+      const stored = new Map<string, string>([
+        ["port_forward_router", "unifi"],
+        ["port_forward_follow_state", String(follow)],
+      ]);
+      const settings = {
+        get: vi.fn(async (key: string) => stored.get(key) ?? null),
+        set: vi.fn(async (key: string, value: string) => void stored.set(key, value)),
+      };
+      const svc = new PortForwardsService(prisma as never, settings as never);
+      (svc as unknown as { client: () => Promise<RouterClient | null> }).client = async () => router.client;
+      const settle = () => (svc as unknown as { followQueue: Promise<void> }).followQueue;
+      return { svc, settle, stored };
+    }
+
+    const rule = (id: string, port: number, label: string, enabled = true) => ({
+      id,
+      name: `Palisade - Valheim - Vikings - ${label}`,
+      proto: "udp" as const,
+      ports: String(port),
+      target: "10.0.0.5",
+      enabled,
+    });
+
+    it("does nothing while the setting is off", async () => {
+      const router = fakeRouter([]);
+      const { svc, settle } = following(router, [{ ...valheim, state: "Running" }], false);
+      svc.followState("srv1");
+      await settle();
+      expect(router.calls).toEqual([]);
+    });
+
+    it("never opens forwards for a server that had none (a LAN-only server stays closed)", async () => {
+      const router = fakeRouter([]);
+      const { svc, settle } = following(router, [{ ...valheim, state: "Starting" }]);
+      svc.followState("srv1");
+      await settle();
+      await svc.followAll();
+      await settle();
+      expect(router.calls).toEqual([]);
+    });
+
+    it("puts back exactly the rules it took down, under their old names, when the server starts again", async () => {
+      // Only game + query were forwarded; crossplay never was, so it must not appear.
+      const router = fakeRouter([rule("a", 2456, "game"), rule("b", 2457, "query")]);
+      const srv = { ...valheim, state: "Stopped" };
+      const { svc, settle } = following(router, [srv]);
+      svc.followState("srv1");
+      await settle();
+      expect(router.rules).toEqual([]);
+      srv.state = "Starting";
+      svc.followState("srv1");
+      await settle();
+      expect(router.rules.map((r) => [r.ports, r.name, r.enabled])).toEqual([
+        ["2456", "Palisade - Valheim - Vikings - game", true],
+        ["2457", "Palisade - Valheim - Vikings - query", true],
+      ]);
+    });
+
+    it("leaves a disabled rule alone, so stopping and starting never re-enables it", async () => {
+      const router = fakeRouter([rule("a", 2456, "game"), rule("b", 2457, "query", false)]);
+      const srv = { ...valheim, state: "Stopped" };
+      const { svc, settle } = following(router, [srv]);
+      svc.followState("srv1");
+      await settle();
+      expect(router.rules.map((r) => [r.id, r.enabled])).toEqual([["b", false]]);
+      srv.state = "Running";
+      svc.followState("srv1");
+      await settle();
+      expect(router.rules.filter((r) => r.ports === "2457").map((r) => [r.id, r.enabled])).toEqual([["b", false]]);
+      expect(router.rules.filter((r) => r.enabled).map((r) => r.ports)).toEqual(["2456"]);
+    });
+
+    it("forgets a deleted server's forwards, so the next server on its port doesn't get them", async () => {
+      const router = fakeRouter([rule("a", 2456, "game")]);
+      const servers = [{ ...valheim, state: "Stopped" }];
+      const { svc, settle, stored } = following(router, servers);
+      svc.followState("srv1");
+      await settle();
+      expect(router.rules).toEqual([]);
+      // Delete it (its row is gone first), then start a new server on the same ports.
+      const deleted = servers.pop()!;
+      await svc.removeForServer(deleted);
+      servers.push({ ...valheim, id: "srv3", name: "Fresh", state: "Starting" });
+      svc.followState("srv3");
+      await settle();
+      expect(router.rules).toEqual([]);
+      expect(JSON.parse(stored.get("port_forward_parked")!)).toEqual([]);
+      // Turning the setting off must not open it either.
+      await svc.restoreAll();
+      expect(router.rules).toEqual([]);
+    });
+
+    it("keeps a deleted server's parked port that another server still uses", async () => {
+      const router = fakeRouter([rule("a", 2456, "game")]);
+      const twin = { ...valheim, id: "srv2", name: "Twin", state: "Stopped" };
+      const servers = [{ ...valheim, state: "Stopped" }, twin];
+      const { svc, settle } = following(router, servers);
+      svc.followState("srv1");
+      await settle();
+      await svc.removeForServer(servers.shift()!);
+      twin.state = "Starting";
+      svc.followState("srv2");
+      await settle();
+      expect(router.rules.map((r) => r.ports)).toEqual(["2456"]);
+    });
+
+    it("remembers the rules even when the router fails partway through a stop", async () => {
+      const router = fakeRouter([rule("a", 2456, "game"), rule("b", 2457, "query")]);
+      const commit = router.client.commit;
+      router.client.commit = async () => {
+        throw new Error("router went away");
+      };
+      const srv = { ...valheim, state: "Stopped" };
+      const { svc, settle } = following(router, [srv]);
+      svc.followState("srv1");
+      await settle();
+      expect(router.rules).toEqual([]); // deleted, but the commit failed
+      router.client.commit = commit;
+      srv.state = "Starting";
+      svc.followState("srv1");
+      await settle();
+      expect(router.rules.map((r) => r.ports)).toEqual(["2456", "2457"]);
+    });
+
+    it("puts every forward back when the setting is turned off", async () => {
+      const router = fakeRouter([rule("a", 2456, "game")]);
+      const { svc, settle, stored } = following(router, [{ ...valheim, state: "Stopped" }]);
+      svc.followState("srv1");
+      await settle();
+      expect(router.rules).toEqual([]);
+      stored.set("port_forward_follow_state", "false");
+      await svc.restoreAll();
+      expect(router.rules.map((r) => r.ports)).toEqual(["2456"]);
+      expect(JSON.parse(stored.get("port_forward_parked")!)).toEqual([]);
+    });
+
+    it("deletes a stopped server's own rules, sparing hand-made ones and ports a running server uses", async () => {
+      const router = fakeRouter([
+        { id: "a", name: "Palisade - Valheim - Vikings - game", proto: "udp", ports: "2456", target: "10.0.0.5", enabled: true },
+        { id: "hand", name: "My own rule", proto: "udp", ports: "2457", target: "10.0.0.5", enabled: true },
+        { id: "c", name: "Palisade - Valheim - Vikings - crossplay", proto: "udp", ports: "2458", target: "10.0.0.5", enabled: true },
+      ]);
+      const running = { ...valheim, id: "srv2", name: "Second", gamePort: 2556, queryPort: 2557, state: "Running" };
+      const { svc, settle } = following(router, [{ ...valheim, state: "Crashed" }, running]);
+      svc.followState("srv1");
+      await settle();
+      expect(router.rules.map((r) => r.id)).toEqual(["hand", "c"]);
+    });
+
+    it("removes a port shared with another server once that one is stopped too", async () => {
+      const router = fakeRouter([
+        { id: "c", name: "Palisade - Valheim - Vikings - crossplay", proto: "udp", ports: "2458", target: "10.0.0.5", enabled: true },
+      ]);
+      const sibling = { ...valheim, id: "srv2", name: "Second", state: "Stopped" };
+      const { svc, settle } = following(router, [{ ...valheim, state: "Stopped" }, sibling]);
+      svc.followState("srv1");
+      await settle();
+      expect(router.rules).toEqual([]);
+    });
+
+    it("acts on the state at run time, so a quick start then stop leaves nothing open", async () => {
+      const router = fakeRouter([]);
+      const srv = { ...valheim, state: "Starting" };
+      const { svc, settle } = following(router, [srv]);
+      svc.followState("srv1");
+      srv.state = "Stopped";
+      svc.followState("srv1");
+      await settle();
+      expect(router.rules).toEqual([]);
+    });
+  });
 });
