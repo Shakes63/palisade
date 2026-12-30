@@ -575,7 +575,10 @@ What's built in:
   /auth/logout-all` instantly invalidates every outstanding token. Login and
   first-run are rate-limited (5/min per client), and each failed login logs
   a warning with the username and client IP for fail2ban or CrowdSec to act
-  on (behind Cloudflare, see `TRUST_CF_CONNECTING_IP`). Optional OIDC sign-in uses
+  on. A request that arrives with an `X-Forwarded-For` header is logged and
+  limited by that address, so before you ban on this log, make a reverse proxy
+  that overwrites the header the only way in (for Cloudflare, see
+  `TRUST_CF_CONNECTING_IP`). Optional OIDC sign-in uses
   the authorization code flow with PKCE, state and nonce, and verifies the
   ID token's signature, issuer and audience. The realtime socket requires
   the same token; anonymous connections never receive log or console traffic.
